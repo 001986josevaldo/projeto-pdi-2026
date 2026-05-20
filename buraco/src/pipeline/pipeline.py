@@ -121,3 +121,9 @@ class PotholePipeline:
 
         # Retorna coordenadas normalizadas (sem escala — UI cuida disso)
         return results_norm, heatmap_img
+        heatmap_img = None
+        
+        self.heatmap.update(contours)
+        heatmap_img = self.heatmap.get_colormap()
+        
+        return results, heatmap_img
