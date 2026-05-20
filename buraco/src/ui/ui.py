@@ -37,6 +37,10 @@ LABEL_OFFSET = 8
 # ── Câmera fixa ─────────────────────────────────────────────────
 FIXED_CAM_INDEX = 2
 
+# ── Pipeline skip por tipo de fonte ─────────────────────────────
+SKIP_WEBCAM = 2   # webcam: processa 1 a cada 2 frames
+SKIP_VIDEO  = 4   # arquivo de vídeo: processa 1 a cada 4 frames (mais pesado)
+
 
 def redimensionar_proporcional(frame_rgb, disp_w=DISPLAY_W, disp_h=DISPLAY_H):
     """Redimensiona mantendo proporção e centraliza em fundo preto."""
@@ -53,12 +57,7 @@ def redimensionar_proporcional(frame_rgb, disp_w=DISPLAY_W, disp_h=DISPLAY_H):
 
 
 def desenhar_anotacoes(display_frame, results_norm, x_off, y_off, new_w, new_h):
-    """
-    Desenha retângulos e labels sobre a imagem já redimensionada.
-    Coordenadas normalizadas (0–1) são convertidas para pixels de exibição.
-    Tamanho visual constante em qualquer resolução original.
-    """
-    cores = {
+    cores  = {
         "grande":  (0,   0,   255),
         "medio":   (0,   215, 255),
         "pequeno": (0,   255, 0),
@@ -105,7 +104,7 @@ class SmartCityUI:
         self.frame_counter    = 0
         self.last_results     = []
         self.last_heatmap_img = None
-        self.PIPELINE_SKIP    = 2
+        self.PIPELINE_SKIP    = SKIP_WEBCAM
 
         self.current_device_index = FIXED_CAM_INDEX
         self.webcam_config = WebcamConfigurator(device_index=self.current_device_index)
@@ -123,7 +122,6 @@ class SmartCityUI:
     def _open_fixed_camera(self):
         """Abre exclusivamente a webcam de índice FIXED_CAM_INDEX."""
         self.camera_manager.release()
-        # CAP_V4L2 só existe no Linux; no Windows usa o backend padrão
         backend = cv2.CAP_V4L2 if sys.platform == "linux" else cv2.CAP_ANY
         cap = cv2.VideoCapture(FIXED_CAM_INDEX, backend)
         if not cap.isOpened():
@@ -139,6 +137,7 @@ class SmartCityUI:
         self.current_cam_source   = self.camera_manager.current_source
         self.current_device_index = FIXED_CAM_INDEX
         self.camera_name.set(f'Webcam {FIXED_CAM_INDEX}')
+        self.PIPELINE_SKIP = SKIP_WEBCAM
         print(f"[CAM] Webcam {FIXED_CAM_INDEX} aberta com sucesso.")
 
     def apply_v4l2_settings(self, device_index=2):
@@ -263,12 +262,13 @@ class SmartCityUI:
         self._open_fixed_camera()
         if self.camera_manager.is_opened():
             self.webcam_config.apply_v4l2_settings()
-            self.is_video     = True
-            self.static_image = None
+            self.is_video      = True
+            self.static_image  = None
             self.prev_frame_time = None
-            self.fps_buffer   = []
-            self.fps_list     = []
-            self.last_results = []
+            self.fps_buffer    = []
+            self.fps_list      = []
+            self.last_results  = []
+            self.PIPELINE_SKIP = SKIP_WEBCAM
             self.lbl_fps.config(text="FPS: --", fg="#2ecc71")
             self.lbl_coordenadas.config(text="📍 Coordenadas: --", fg="#7f8c8d")
             self.atualizar_mapa(None, None)
@@ -281,7 +281,7 @@ class SmartCityUI:
         filepath = filedialog.askopenfilename(
             title="Selecione uma Foto ou Vídeo do Dataset",
             filetypes=[
-                ("Imagens e Vídeos", "*.png *.jpg *.jpeg *.mp4 *.avi"),
+                ("Imagens e Vídeos", "*.png *.jpg *.jpeg *.mp4 *.avi *.mov *.MOV"),
                 ("Todos os arquivos", "*.*")
             ]
         )
@@ -298,7 +298,7 @@ class SmartCityUI:
             self.camera_name.set("Foto carregada")
             self.lbl_fps.config(text="FPS: N/A", fg="#7f8c8d")
 
-            # ── FIX: PIL suporta caminhos com acentos no Windows ──
+            # PIL suporta caminhos com acentos no Windows
             try:
                 pil_img = Image.open(filepath).convert("RGB")
                 raw_img = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
@@ -308,8 +308,8 @@ class SmartCityUI:
                 )
                 return
 
-            self.static_image = raw_img
-            self.pipeline     = PotholePipeline(self.static_image.shape)
+            self.static_image  = raw_img
+            self.pipeline      = PotholePipeline(self.static_image.shape)
 
             lat, lon = extrair_gps_exif(filepath)
             self.lbl_coordenadas.config(
@@ -317,14 +317,17 @@ class SmartCityUI:
                 fg="#3498db" if lat is not None else "#7f8c8d"
             )
             self.atualizar_mapa(lat, lon)
+
         else:
+            # ── Vídeo (.mp4, .avi, .mov, etc.) ──────────────────
             if self.cap:
                 self.cap.release()
             self.camera_manager.release()
-            self.cap          = cv2.VideoCapture(filepath)
-            self.is_video     = True
-            self.static_image = None
+            self.cap           = cv2.VideoCapture(filepath)
+            self.is_video      = True
+            self.static_image  = None
             self.prev_frame_time = None
+            self.PIPELINE_SKIP = SKIP_VIDEO   # ← skip maior para vídeos de arquivo
             self.lbl_fps.config(text="FPS: --", fg="#2ecc71")
 
             lat, lon = extrair_gps_video(filepath)
@@ -433,13 +436,11 @@ class SmartCityUI:
         canvas, x_off, y_off, new_w, new_h = redimensionar_proporcional(frame_rgb)
         counts = desenhar_anotacoes(canvas, results_norm, x_off, y_off, new_w, new_h)
 
-        # Atualiza contadores de severidade
         if run_pipeline:
             self.lbl_pequeno.config(text=f"Pequenos: {counts['pequeno']}")
             self.lbl_medio.config(  text=f"Médios: {counts['medio']}")
             self.lbl_grande.config( text=f"Grandes: {counts['grande']}")
 
-        # Exibe frame
         img_tk = ImageTk.PhotoImage(image=Image.fromarray(canvas))
         self.video_label.imgtk = img_tk
         self.video_label.configure(image=img_tk)

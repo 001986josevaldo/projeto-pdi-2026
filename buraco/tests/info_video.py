@@ -1,5 +1,5 @@
 
-#exibir_metadados_completos("E:/BCC/8_sem/PI/projeto_integrador/projeto-pdi-2026/buraco/assets/samples/images/IMG_7823.MOV")
+#exibir_metadados_completos("C:\Users\pedro\OneDrive - Universidade do Estado de Mato Grosso - UNEMAT\Faculdade\Unemat\8º Semestre\PDI - Processamento de Imagem\Projeto Smart City\Código\projeto-pdi-2026\buraco\assets\samples\images\IMG_7822.MOV")
 
 from pymediainfo import MediaInfo
 import re
@@ -85,5 +85,5 @@ def _formatar_link_maps(coordenadas_xyz):
         print(f"[LINK] Google Maps: https://www.google.com/maps?q={lat},{lon}")
 
 # Executa o script apontando para o seu arquivo
-caminho_do_video = "E:/BCC/8_sem/PI/projeto_integrador/projeto-pdi-2026/buraco/assets/samples/images/IMG_7822.MOV"
+caminho_do_video = r"C:\Users\pedro\OneDrive - Universidade do Estado de Mato Grosso - UNEMAT\Faculdade\Unemat\8º Semestre\PDI - Processamento de Imagem\Projeto Smart City\Código\projeto-pdi-2026\buraco\assets\samples\images\IMG_7822.MOV"
 extrair_gps_video(caminho_do_video)
