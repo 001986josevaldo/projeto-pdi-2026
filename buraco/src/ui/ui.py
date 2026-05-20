@@ -123,7 +123,9 @@ class SmartCityUI:
     def _open_fixed_camera(self):
         """Abre exclusivamente a webcam de índice FIXED_CAM_INDEX."""
         self.camera_manager.release()
-        cap = cv2.VideoCapture(FIXED_CAM_INDEX, cv2.CAP_V4L2)
+        # CAP_V4L2 só existe no Linux; no Windows usa o backend padrão
+        backend = cv2.CAP_V4L2 if sys.platform == "linux" else cv2.CAP_ANY
+        cap = cv2.VideoCapture(FIXED_CAM_INDEX, backend)
         if not cap.isOpened():
             print(f"[ERRO] Não foi possível abrir a câmera {FIXED_CAM_INDEX}.")
             self.camera_name.set("Nenhuma")
@@ -140,6 +142,9 @@ class SmartCityUI:
         print(f"[CAM] Webcam {FIXED_CAM_INDEX} aberta com sucesso.")
 
     def apply_v4l2_settings(self, device_index=2):
+        """Aplica configurações V4L2 — executado apenas no Linux."""
+        if sys.platform != "linux":
+            return
         device_path = f"/dev/video{device_index}"
         try:
             if device_index == 2:
@@ -293,9 +298,14 @@ class SmartCityUI:
             self.camera_name.set("Foto carregada")
             self.lbl_fps.config(text="FPS: N/A", fg="#7f8c8d")
 
-            raw_img = cv2.imread(filepath)
-            if raw_img is None:
-                self.lbl_coordenadas.config(text="❌ Erro ao carregar imagem", fg="#e74c3c")
+            # ── FIX: PIL suporta caminhos com acentos no Windows ──
+            try:
+                pil_img = Image.open(filepath).convert("RGB")
+                raw_img = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
+            except Exception as e:
+                self.lbl_coordenadas.config(
+                    text=f"❌ Erro ao carregar imagem: {e}", fg="#e74c3c"
+                )
                 return
 
             self.static_image = raw_img
