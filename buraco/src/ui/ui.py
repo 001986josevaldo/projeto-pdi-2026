@@ -17,13 +17,9 @@ import statistics
 from src.devices.camera_manager import CameraManager
 from src.devices.webcam_config import WebcamConfigurator
 from src.pipeline.pipeline import PotholePipeline
-from src.utils.data_logger import DataLogger
-from src.pipeline.geoloc import (
-    extrair_gps_exif,
-    extrair_gps_video,
-    formatar_coordenadas,
-    gerar_mapa_imagem
-)
+from buraco.src.utils.data_logger import DataLogger
+from src.pipeline.geoloc import *
+
 
 # ── Resolução fixa de exibição ──────────────────────────────────
 DISPLAY_W, DISPLAY_H = 640, 480
@@ -38,7 +34,7 @@ LABEL_OFFSET = 8
 FIXED_CAM_INDEX = 2
 
 # ── Pipeline skip por tipo de fonte ─────────────────────────────
-SKIP_WEBCAM = 2   # webcam: processa 1 a cada 2 frames
+SKIP_WEBCAM = 1   # webcam: processa 1 a cada 2 frames
 SKIP_VIDEO  = 4   # arquivo de vídeo: processa 1 a cada 4 frames (mais pesado)
 
 
@@ -56,7 +52,7 @@ def redimensionar_proporcional(frame_rgb, disp_w=DISPLAY_W, disp_h=DISPLAY_H):
     return canvas, x_off, y_off, new_w, new_h
 
 
-def desenhar_anotacoes(display_frame, results_norm, x_off, y_off, new_w, new_h):
+def desenhar_anotacoes(display_frame, results, x_off, y_off, new_w, new_h):
     cores  = {
         "grande":  (0,   0,   255),
         "medio":   (0,   215, 255),
@@ -64,7 +60,7 @@ def desenhar_anotacoes(display_frame, results_norm, x_off, y_off, new_w, new_h):
     }
     counts = {"pequeno": 0, "medio": 0, "grande": 0}
 
-    for (xn, yn, wn, hn, sev) in results_norm:
+    for (xn, yn, wn, hn, sev) in results:
         if sev in counts:
             counts[sev] += 1
         color = cores.get(sev, (255, 255, 255))
@@ -99,13 +95,15 @@ class SmartCityUI:
         self.current_cam_source = None
         self.camera_name        = tk.StringVar(value=f"Webcam {FIXED_CAM_INDEX}")
 
-        self.prev_frame_time  = None
-        self.last_heatmap_tk  = None
-        self.frame_counter    = 0
-        self.last_results     = []
+        self.prev_frame_time = None
+        self.calibration_mode = False
+        self.last_heatmap_tk = None
+        self.frame_counter = 0
+        self.last_results = []
         self.last_heatmap_img = None
-        self.PIPELINE_SKIP    = SKIP_WEBCAM
+        self.PIPELINE_SKIP = 2
 
+        # ── Instancia a classe de configuração externa ──
         self.current_device_index = FIXED_CAM_INDEX
         self.webcam_config = WebcamConfigurator(device_index=self.current_device_index)
         self.webcam_config.apply_v4l2_settings()
@@ -122,24 +120,35 @@ class SmartCityUI:
     def _open_fixed_camera(self):
         """Abre exclusivamente a webcam de índice FIXED_CAM_INDEX."""
         self.camera_manager.release()
+
+        # configuração para diferenciar linux ou windows
         backend = cv2.CAP_V4L2 if sys.platform == "linux" else cv2.CAP_ANY
+
         cap = cv2.VideoCapture(FIXED_CAM_INDEX, backend)
         if not cap.isOpened():
             print(f"[ERRO] Não foi possível abrir a câmera {FIXED_CAM_INDEX}.")
             self.camera_name.set("Nenhuma")
             return
+        
+        # Injeta o VideoCapture diretamente no CameraManager
         self.camera_manager.cap = cap
         self.camera_manager.current_source = {
             'index': FIXED_CAM_INDEX,
             'name':  f'Webcam {FIXED_CAM_INDEX}'
         }
+        # Usa a classe externa para aplicar as propriedades do OpenCV
         self.webcam_config.setup_camera_properties(cap)
+
         self.current_cam_source   = self.camera_manager.current_source
         self.current_device_index = FIXED_CAM_INDEX
         self.camera_name.set(f'Webcam {FIXED_CAM_INDEX}')
         self.PIPELINE_SKIP = SKIP_WEBCAM
         print(f"[CAM] Webcam {FIXED_CAM_INDEX} aberta com sucesso.")
 
+
+    # -------------------    aqui        ----------------------------
+
+    '''       
     def apply_v4l2_settings(self, device_index=2):
         """Aplica configurações V4L2 — executado apenas no Linux."""
         if sys.platform != "linux":
@@ -159,6 +168,7 @@ class SmartCityUI:
                 os.system(f"v4l2-ctl -d {device_path} -c auto_exposure=3")
         except Exception as e:
             print(f"Aviso V4L2: {e}")
+        '''
 
     # ── Interface ────────────────────────────────────────────────
     def setup_ui(self):
@@ -224,6 +234,7 @@ class SmartCityUI:
         )
         self.heatmap_label.pack()
 
+        # ---------------- Localização ----------------
         tk.Label(self.right_panel, text="Localização da Mídia",
                  font=("Arial", 12), fg="white", bg="#2c3e50").pack(pady=(15, 2))
         self.lbl_coordenadas = tk.Label(
@@ -240,7 +251,8 @@ class SmartCityUI:
         )
         self.mapa_label.pack(pady=(5, 10))
 
-    # ── Mapa ─────────────────────────────────────────────────────
+    # ──            colocar no arquivo geoloc.py Mapa ─────────────────────────────────────────────────────
+    
     def atualizar_mapa(self, lat, lon):
         if lat is None or lon is None:
             self.mapa_label.config(image='', text="Mapa indisponível", fg="#7f8c8d")
@@ -259,7 +271,12 @@ class SmartCityUI:
     # ── Webcam ───────────────────────────────────────────────────
     def start_webcam(self):
         """Reabre a webcam fixa."""
+        if self.cap is not None:
+            self.cap.release()
+            self.cap = None
+
         self._open_fixed_camera()
+
         if self.camera_manager.is_opened():
             self.webcam_config.apply_v4l2_settings()
             self.is_video      = True
@@ -293,6 +310,7 @@ class SmartCityUI:
 
         if filepath.lower().endswith(('.png', '.jpg', '.jpeg')):
             self.camera_manager.release()
+            self.current_cam_source = None
             self.is_video     = False
             self.cap          = None
             self.camera_name.set("Foto carregada")
@@ -309,8 +327,10 @@ class SmartCityUI:
                 return
 
             self.static_image  = raw_img
+            self.static_image = cv2.resize(raw_img, (640, 480))
             self.pipeline      = PotholePipeline(self.static_image.shape)
 
+            # Extração de GPS para fotos
             lat, lon = extrair_gps_exif(filepath)
             self.lbl_coordenadas.config(
                 text=formatar_coordenadas(lat, lon),
@@ -323,11 +343,12 @@ class SmartCityUI:
             if self.cap:
                 self.cap.release()
             self.camera_manager.release()
+            self.current_cam_source = None
             self.cap           = cv2.VideoCapture(filepath)
             self.is_video      = True
             self.static_image  = None
             self.prev_frame_time = None
-            self.PIPELINE_SKIP = SKIP_VIDEO   # ← skip maior para vídeos de arquivo
+            #self.PIPELINE_SKIP = SKIP_VIDEO   # ← skip maior para vídeos de arquivo
             self.lbl_fps.config(text="FPS: --", fg="#2ecc71")
 
             lat, lon = extrair_gps_video(filepath)
@@ -377,8 +398,21 @@ class SmartCityUI:
         if self.is_video:
             if self.cap is not None:
                 ret, frame = self.cap.read()
-                if ret and frame is not None and self.pipeline is None:
-                    self.pipeline = PotholePipeline(frame.shape)
+                if ret and frame is not None:
+                    frame = cv2.resize(frame, (640, 480))
+                    if self.pipeline is None:
+                        self.pipeline = PotholePipeline(frame.shape)
+
+                        # ← ADICIONE: vídeo terminou → volta para webcam
+                if not ret or frame is None:
+                    print("[INFO] Vídeo finalizado. Voltando para webcam...")
+                    self.cap.release()
+                    self.cap = None
+                    self.start_webcam()
+                    self.root.after(500, self.update_frame)
+                    return
+
+                
             else:
                 if not self.camera_manager.is_opened():
                     ret, frame = False, None
@@ -386,18 +420,21 @@ class SmartCityUI:
                     ret, frame = self.camera_manager.read()
                     if ret and frame is not None and self.pipeline is None:
                         self.pipeline = PotholePipeline(frame.shape)
-
+            
+            # mensagem de Camera desconectada
             if not ret or frame is None:
                 frame = np.zeros((480, 640, 3), dtype=np.uint8)
                 cv2.putText(frame, "Camera Desconectada!", (50, 220),
                             cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 3)
                 cv2.putText(frame, "Tentando reconectar...", (50, 270),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
+                
                 self.webcam_config.apply_v4l2_settings()
                 if self.current_cam_source:
                     self._open_fixed_camera()
                 frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                canvas, *_ = redimensionar_proporcional(frame_rgb)
+                canvas = cv2.resize(frame_rgb, (640, 480))
+                #canvas, *_ = redimensionar_proporcional(frame_rgb)
                 img_tk = ImageTk.PhotoImage(image=Image.fromarray(canvas))
                 self.video_label.imgtk = img_tk
                 self.video_label.configure(image=img_tk)
@@ -422,47 +459,77 @@ class SmartCityUI:
         heatmap_img = None
         if run_pipeline:
             try:
-                results_norm, heatmap_img = self.pipeline.process(frame)
-                self.last_results = results_norm
+                results, heatmap_img = self.pipeline.process(frame)
+                self.last_results = results
+                #print(f"[DEBUG] results: {results}")  # ← veja se retorna algo
             except Exception:
                 import traceback
                 traceback.print_exc()
-                results_norm = self.last_results
+                results = self.last_results
         else:
-            results_norm = self.last_results
+            results = self.last_results
+        #print(f"[DEBUG] total detecções: {len(results)}")  # ← confirma se chega aqui com dados
 
+        counts = {"pequeno": 0, "medio": 0, "grande": 0}
+        h_frame, w_frame = frame.shape[:2]  # ← pega dimensões reais do frame
+
+        for (x, y, w, h, severity) in results:
+            # converte normalizado → pixels
+            x1 = int(x * w_frame)
+            y1 = int(y * h_frame)
+            x2 = int((x + w) * w_frame)
+            y2 = int((y + h) * h_frame)
+
+            if severity in counts:
+                counts[severity] += 1
+            color = (0, 0, 255) if severity == "grande" else \
+                    (0, 255, 255) if severity == "medio" else (0, 255, 0)
+            cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
+            cv2.putText(frame, severity.upper(), (x1, y1 - 10),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+        
         # Redimensiona para exibição e desenha anotações
         frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        canvas, x_off, y_off, new_w, new_h = redimensionar_proporcional(frame_rgb)
-        counts = desenhar_anotacoes(canvas, results_norm, x_off, y_off, new_w, new_h)
+        
+        #canvas, x_off, y_off, new_w, new_h = redimensionar_proporcional(frame_rgb)
+        #counts = desenhar_anotacoes(canvas, results_norm, x_off, y_off, new_w, new_h)
+        canvas = cv2.resize(frame_rgb, (640, 480))
+        img_tk = ImageTk.PhotoImage(image=Image.fromarray(canvas))
+        self.video_label.imgtk = img_tk
+        self.video_label.configure(image=img_tk)
 
         if run_pipeline:
             self.lbl_pequeno.config(text=f"Pequenos: {counts['pequeno']}")
             self.lbl_medio.config(  text=f"Médios: {counts['medio']}")
             self.lbl_grande.config( text=f"Grandes: {counts['grande']}")
 
-        img_tk = ImageTk.PhotoImage(image=Image.fromarray(canvas))
-        self.video_label.imgtk = img_tk
-        self.video_label.configure(image=img_tk)
+
 
         # Heatmap
         if heatmap_img is not None:
             self.last_heatmap_img = heatmap_img
+
             heatmap_rgb = cv2.cvtColor(heatmap_img, cv2.COLOR_BGR2RGB)
-            pil_hm = Image.fromarray(heatmap_rgb).resize(
-                (320, 240), Image.Resampling.LANCZOS
-            )
-            hm_tk = ImageTk.PhotoImage(pil_hm)
+
+            pil_img = Image.fromarray(heatmap_rgb)
+            pil_img = pil_img.resize((320, 240), Image.Resampling.LANCZOS)
+
+            hm_tk = ImageTk.PhotoImage(pil_img)
             self.last_heatmap_tk = hm_tk
             self.heatmap_label.imgtk = hm_tk
             self.heatmap_label.configure(image=hm_tk)
+
         elif self.last_heatmap_img is None:
-            ph = np.zeros((240, 320, 3), dtype=np.uint8)
-            hm_tk = ImageTk.PhotoImage(image=Image.fromarray(ph))
+            placeholder = np.zeros((240, 320, 3), dtype=np.uint8)
+            self.last_heatmap_img = placeholder
+            hm_tk = ImageTk.PhotoImage(image=Image.fromarray(placeholder))
             self.heatmap_label.imgtk = hm_tk
             self.heatmap_label.configure(image=hm_tk)
 
-        self.root.after(1 if self.is_video else 200, self.update_frame)
+        if self.is_video:
+            self.root.after(1, self.update_frame)
+        else:
+            self.root.after(200, self.update_frame)
 
     # ── Fechamento ───────────────────────────────────────────────
     def on_closing(self):

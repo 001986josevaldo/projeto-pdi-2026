@@ -4,10 +4,9 @@ class Classification:
 
     def classify(self, area):
         area_rel = area / self.img_area
-
-        if area_rel < 0.003:
+        if area_rel < 0.005:
             return "pequeno"
-        elif area_rel < 0.02:
+        elif area_rel < 0.03:
             return "medio"
         else:
             return "grande"
