@@ -8,5 +8,6 @@ results/
 *jpeg
 
 *.png
-*.pdf
 xxx/
+*.pdf
+!buraco/docs/*.pdf

@@ -1,9 +1,16 @@
 import cv2
 import os
+import sys
 import matplotlib.pyplot as plt
 import seaborn as sns
 from sklearn.metrics import confusion_matrix, classification_report
 import xml.etree.ElementTree as ET
+
+
+   # Caminho correto baseado na localização do arquivo de teste
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+sys.path.append(os.path.abspath(os.path.join(PROJECT_ROOT, '..')))
+
 from buraco.src.pipeline.pipeline import PotholePipeline
 
 def load_ground_truth(annotations_folder, images_folder):
@@ -78,21 +85,34 @@ def run_evaluation(images_folder, ground_truth):
 
     # Gerando Matriz de Confusão
     labels = ['nenhum', 'pequeno', 'medio', 'grande']
+    
+    # ── Matriz de Confusão ───────────────────────────────────────
     cm = confusion_matrix(y_true, y_pred, labels=labels)
     
     plt.figure(figsize=(8, 6))
     sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', xticklabels=labels, yticklabels=labels)
+    
     plt.xlabel('Previsto pelo Sistema')
     plt.ylabel('Real (Ground Truth)')
     plt.title('Matriz de Confusão - Detecção de Buracos')
     
-    os.makedirs('results', exist_ok=True)
-    plt.savefig('results/confusion_matrix.png')
-    print("Matriz salva em results/confusion_matrix.png")
-    labels = ['nenhum', 'pequeno', 'medio', 'grande']
+    # ── Salva a imagem ───────────────────────────────────────────
+    results_dir = os.path.join(PROJECT_ROOT, 'results')
+    os.makedirs(results_dir, exist_ok=True)
+    save_path = os.path.join(results_dir, 'confusion_matrix.png')
+    plt.savefig(save_path, bbox_inches='tight')   # ← linha que faltava
+    plt.close()
+    print(f"Matriz salva em: {save_path}")
+       
+    # ── Relatório de classificação ───────────────────────────────
     print(classification_report(y_true, y_pred, target_names=labels, labels=labels, zero_division=0))
 
 if __name__ == "__main__":
-    # Carrega ground truth dos arquivos XML
-    ground_truth = load_ground_truth('assets/samples/annotations/', 'assets/samples/images2/')
-    run_evaluation('assets/samples/images2/', ground_truth)
+    ground_truth = load_ground_truth(
+        os.path.join(PROJECT_ROOT, 'assets', 'annotations'),
+        os.path.join(PROJECT_ROOT, 'assets', 'images2')
+    )
+    run_evaluation(
+            os.path.join(PROJECT_ROOT, 'assets', 'images2'),
+            ground_truth
+        )
