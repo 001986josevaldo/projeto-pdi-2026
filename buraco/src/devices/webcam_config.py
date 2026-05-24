@@ -16,7 +16,7 @@ class WebcamConfigurator:
             return
 
         device_path = f"/dev/video{self.device_index}"
-        print(f"[V4L2] Aplicando otimizacoes em {device_path}...")
+        #print(f"[V4L2] Aplicando otimizacoes em {device_path}...")
         try:
             os.system(f"v4l2-ctl -d {device_path} -v width=640,height=480,pixelformat=MJPG")
             os.system(f"v4l2-ctl -d {device_path} -p 30")
@@ -24,7 +24,7 @@ class WebcamConfigurator:
             os.system(f"v4l2-ctl -d {device_path} -c exposure_dynamic_framerate=0 > /dev/null 2>&1")
             os.system(f"v4l2-ctl -d {device_path} -c exposure_auto=1              > /dev/null 2>&1")
             os.system(f"v4l2-ctl -d {device_path} -c exposure_absolute=312        > /dev/null 2>&1")
-            print(f"[V4L2] Configuracoes aplicadas com sucesso em {device_path}")
+            #print(f"[V4L2] Configuracoes aplicadas com sucesso em {device_path}")
         except Exception as e:
             print(f"[V4L2] Erro ao configurar {device_path}: {e}")
 

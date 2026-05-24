@@ -5,7 +5,7 @@ import datetime
 
 class DataLogger:
 
-    def __init__(self, output_dir="results"):
+    def __init__(self, output_dir="buraco/results"):
         self.output_dir = output_dir
         os.makedirs(self.output_dir, exist_ok=True)
 

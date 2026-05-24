@@ -5,16 +5,21 @@ import sys
 import csv
 import statistics
 
-# ── Raiz do projeto (buraco/) ────────────────────────────────────
+
+
+   # Caminho correto baseado na localização do arquivo de teste
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+sys.path.append(os.path.abspath(os.path.join(PROJECT_ROOT, '..')))
 
 # ── Garante diretório results ────────────────────────────────────
 RESULTS_DIR = os.path.join(PROJECT_ROOT, "results")
 os.makedirs(RESULTS_DIR, exist_ok=True)
 
+from buraco.src.devices.webcam_config import WebcamConfigurator
+
 CSV_PATH    = os.path.join(RESULTS_DIR, "fps_log.csv")
 DURACAO_SEG = 60
-
+CAM_INDEX   = 2 
 
 def salvar_csv(fps_list):
     media    = round(statistics.mean(fps_list), 2)
@@ -45,11 +50,11 @@ def salvar_csv(fps_list):
 def teste_camera_pura():
     print(f"Iniciando Teste da Câmera ({DURACAO_SEG} segundos)...")
 
-    cap = cv2.VideoCapture(2)
-    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*'MJPG'))
-    cap.set(cv2.CAP_PROP_FPS, 30)
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+    webcam_config = WebcamConfigurator(device_index=CAM_INDEX)
+    webcam_config.apply_v4l2_settings()           
+
+    cap = cv2.VideoCapture(CAM_INDEX)
+    webcam_config.setup_camera_properties(cap)  
 
     fps_list   = []          # FPS por segundo
     frames     = 0

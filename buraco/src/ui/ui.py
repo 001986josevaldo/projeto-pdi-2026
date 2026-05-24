@@ -81,7 +81,7 @@ class SmartCityUI:
     def __init__(self, root):
         self.fps_list    = []
         self.fps_buffer  = []
-        os.makedirs('results', exist_ok=True)
+        #os.makedirs('results', exist_ok=True)
 
         self.root = root
         self.root.title("Smart City: Monitoramento de Vias (Cenário A - Buracos)")
@@ -150,7 +150,7 @@ class SmartCityUI:
 
     '''       
     def apply_v4l2_settings(self, device_index=2):
-        """Aplica configurações V4L2 — executado apenas no Linux."""
+        """Aplica ões V4L2 — executado apenas no Linux."""
         if sys.platform != "linux":
             return
         device_path = f"/dev/video{device_index}"
@@ -534,6 +534,7 @@ class SmartCityUI:
     # ── Fechamento ───────────────────────────────────────────────
     def on_closing(self):
         if len(self.fps_list) > 0:
+            '''
             ts    = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
             fname = f'results/fps_log_{ts}.csv'
             try:
@@ -552,7 +553,7 @@ class SmartCityUI:
                 print(f"Log de FPS salvo em: {fname}")
             except Exception as e:
                 print(f"Erro ao salvar log: {e}")
-
+'''
         self.camera_manager.release()
         try:
             self.root.quit()

@@ -62,7 +62,7 @@ def extrair_gps_video(caminho_video):
                 if val and isinstance(val, str) and re.match(r'[+-]\d{1,3}\.\d+[+-]\d{1,3}\.\d+', val):
                     lat, lon = _parse_iso6709(val)
                     if lat is not None:
-                        print(f"[GPS] Encontrado via pymediainfo ({key}): {lat}, {lon}")
+                        #print(f"[GPS] Encontrado via pymediainfo ({key}): {lat}, {lon}")
                         return lat, lon
     except Exception as e:
         print(f"[GPS] pymediainfo falhou: {e}")
