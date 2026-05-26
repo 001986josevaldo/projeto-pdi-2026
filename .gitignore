@@ -11,3 +11,4 @@ results/
 xxx/
 *.pdf
 !buraco/docs/*.pdf
+resultados_processados/
