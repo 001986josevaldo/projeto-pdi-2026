@@ -1,3 +1,4 @@
+# buraco/src/ui/ui.py
 import sys
 import os
 os.environ["OPENCV_LOG_LEVEL"] = "ERROR"
@@ -19,6 +20,7 @@ from src.devices.webcam_config import WebcamConfigurator
 from src.pipeline.pipeline import PotholePipeline
 from buraco.src.utils.data_logger import DataLogger
 from src.pipeline.geoloc import *
+from src.ui.batch_processor import BatchProcessorWindow  # ← NOVO
 
 
 # ── Resolução fixa de exibição ──────────────────────────────────
@@ -195,6 +197,14 @@ class SmartCityUI:
         )
         self.btn_file.pack(side=tk.LEFT, padx=5)
 
+        # ── NOVO: Botão de processamento em lote ─────────────────
+        self.btn_lote = tk.Button(
+            self.control_frame, text="📦 Lote de Imagens/Vídeo",
+            command=self.abrir_processamento_lote,
+            bg="#8e44ad", fg="white"
+        )
+        self.btn_lote.pack(side=tk.LEFT, padx=5)  # ← NOVO
+
         self.btn_salvar = tk.Button(
             self.control_frame, text="Salvar",
             command=self.salvar_dados, bg="#3498db", fg="white"
@@ -364,6 +374,11 @@ class SmartCityUI:
 
     def salvar_dados(self):
         self.data_logger.salvar_dados(self.last_results)
+
+    # ── NOVO: Abre janela de processamento em lote ───────────────
+    def abrir_processamento_lote(self):
+        """Abre a janela de processamento em lote (imagens ou vídeo)."""
+        BatchProcessorWindow(self.root)  # ← NOVO
 
     # ── Anonimização LGPD ────────────────────────────────────────
     def apply_anonymization(self, frame):
