@@ -17,7 +17,10 @@ import csv
 import statistics
 from src.devices.camera_manager import CameraManager
 from src.devices.webcam_config import WebcamConfigurator
-from src.pipeline.pipeline import PotholePipeline
+#from src.pipeline.pipeline import PotholePipeline
+ 
+from buraco.src.pipeline.pipeline2 import PotholePipeline
+
 from buraco.src.utils.data_logger import DataLogger
 from src.pipeline.geoloc import *
 from src.ui.batch_processor import BatchProcessorWindow  # ← NOVO
@@ -91,6 +94,7 @@ class SmartCityUI:
         self.root.configure(bg="#2c3e50")
 
         self.cap                = None
+        self.video_writer       = None  # 🎥
         self.static_image       = None
         self.is_video           = True
         self.pipeline           = None
@@ -147,30 +151,6 @@ class SmartCityUI:
         self.PIPELINE_SKIP = SKIP_WEBCAM
         print(f"[CAM] Webcam {FIXED_CAM_INDEX} aberta com sucesso.")
 
-
-    # -------------------    aqui        ----------------------------
-
-    '''       
-    def apply_v4l2_settings(self, device_index=2):
-        """Aplica ões V4L2 — executado apenas no Linux."""
-        if sys.platform != "linux":
-            return
-        device_path = f"/dev/video{device_index}"
-        try:
-            if device_index == 2:
-                os.system(f"v4l2-ctl -d {device_path} -v width=640,height=480,pixelformat=MJPG")
-                os.system(f"v4l2-ctl -d {device_path} -p 30")
-                os.system(f"v4l2-ctl -d {device_path} -c exposure_dynamic_framerate=0")
-                os.system(f"v4l2-ctl -d {device_path} -c auto_exposure=1")
-                os.system(f"v4l2-ctl -d {device_path} -c exposure_time_absolute=312")
-            elif device_index == 0:
-                os.system(f"v4l2-ctl -d {device_path} -v width=640,height=480")
-                os.system(f"v4l2-ctl -d {device_path} -p 30")
-                os.system(f"v4l2-ctl -d {device_path} -c exposure_dynamic_framerate=0")
-                os.system(f"v4l2-ctl -d {device_path} -c auto_exposure=3")
-        except Exception as e:
-            print(f"Aviso V4L2: {e}")
-        '''
 
     # ── Interface ────────────────────────────────────────────────
     def setup_ui(self):
@@ -285,6 +265,11 @@ class SmartCityUI:
             self.cap.release()
             self.cap = None
 
+            # 🎥 ← ESTE BLOCO PARA FECHAR O GRAVADOR SE ESTIVER ATIVO
+            if hasattr(self, 'video_writer') and self.video_writer is not None:
+                self.video_writer.release()
+                self.video_writer = None
+
         self._open_fixed_camera()
 
         if self.camera_manager.is_opened():
@@ -352,14 +337,39 @@ class SmartCityUI:
             # ── Vídeo (.mp4, .avi, .mov, etc.) ──────────────────
             if self.cap:
                 self.cap.release()
+                
+            # 🎥 ← Fecha gravador anterior se houver
+            if hasattr(self, 'video_writer') and self.video_writer is not None:
+                self.video_writer.release()
+                self.video_writer = None
+
             self.camera_manager.release()
             self.current_cam_source = None
             self.cap           = cv2.VideoCapture(filepath)
             self.is_video      = True
             self.static_image  = None
             self.prev_frame_time = None
-            #self.PIPELINE_SKIP = SKIP_VIDEO   # ← skip maior para vídeos de arquivo
             self.lbl_fps.config(text="FPS: --", fg="#2ecc71")
+
+            # 🎥 ── CONFIGURAÇÃO DO DIRETÓRIO E GRAVAÇÃO ──
+            output_dir = os.path.join('buraco','results', 'videos_processados')
+            os.makedirs(output_dir, exist_ok=True) # Cria se não existir dentro de 'results'
+            
+            nome_original = os.path.basename(filepath)
+            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            out_path = os.path.join(output_dir, f"proc_{timestamp}_{nome_original}")
+            
+            # Pega o FPS original do arquivo para manter a velocidade certa na gravação
+            video_fps = self.cap.get(cv2.CAP_PROP_FPS)
+            if video_fps <= 0 or np.isnan(video_fps):
+                video_fps = 30.0 # fallback caso falhe a leitura
+                
+            # Define o codec de salvamento (MP4 clássico)
+            fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+            # Resolução (640, 480) porque é o tamanho fixado no seu redimensionamento abaixo
+            self.video_writer = cv2.VideoWriter(out_path, fourcc, video_fps, (640, 480))
+            print(f"[INFO] Salvando vídeo processado em: {out_path}")
+            # ──────────────────────────────────────────────
 
             lat, lon = extrair_gps_video(filepath)
             self.lbl_coordenadas.config(
@@ -390,10 +400,14 @@ class SmartCityUI:
         return frame
 
     # ── Loop principal ───────────────────────────────────────────
+    # ── Loop principal corrigido para sincronia de 30 FPS ────────
     def update_frame(self):
+        # 🕒 CAPTURA O TEMPO INICIAL DO FRAME (Para controle de 30 FPS)
+        tempo_inicio_frame = time.perf_counter()
+
         current_time = time.perf_counter()
 
-        # Calcula FPS
+        # Calcula FPS para exibição na tela
         if self.is_video and self.prev_frame_time is not None:
             elapsed = current_time - self.prev_frame_time
             if elapsed > 0:
@@ -418,16 +432,20 @@ class SmartCityUI:
                     if self.pipeline is None:
                         self.pipeline = PotholePipeline(frame.shape)
 
-                        # ← ADICIONE: vídeo terminou → volta para webcam
                 if not ret or frame is None:
                     print("[INFO] Vídeo finalizado. Voltando para webcam...")
                     self.cap.release()
                     self.cap = None
+
+                    # 🎥 ← Finaliza a gravação salvando o arquivo final
+                    if hasattr(self, 'video_writer') and self.video_writer is not None:
+                        self.video_writer.release()
+                        self.video_writer = None
+                        print("[INFO] Vídeo gravado com sucesso!")
+
                     self.start_webcam()
                     self.root.after(500, self.update_frame)
                     return
-
-                
             else:
                 if not self.camera_manager.is_opened():
                     ret, frame = False, None
@@ -449,7 +467,6 @@ class SmartCityUI:
                     self._open_fixed_camera()
                 frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 canvas = cv2.resize(frame_rgb, (640, 480))
-                #canvas, *_ = redimensionar_proporcional(frame_rgb)
                 img_tk = ImageTk.PhotoImage(image=Image.fromarray(canvas))
                 self.video_label.imgtk = img_tk
                 self.video_label.configure(image=img_tk)
@@ -476,20 +493,17 @@ class SmartCityUI:
             try:
                 results, heatmap_img = self.pipeline.process(frame)
                 self.last_results = results
-                #print(f"[DEBUG] results: {results}")  # ← veja se retorna algo
             except Exception:
                 import traceback
                 traceback.print_exc()
                 results = self.last_results
         else:
             results = self.last_results
-        #print(f"[DEBUG] total detecções: {len(results)}")  # ← confirma se chega aqui com dados
 
         counts = {"pequeno": 0, "medio": 0, "grande": 0}
-        h_frame, w_frame = frame.shape[:2]  # ← pega dimensões reais do frame
+        h_frame, w_frame = frame.shape[:2]
 
         for (x, y, w, h, severity) in results:
-            # converte normalizado → pixels
             x1 = int(x * w_frame)
             y1 = int(y * h_frame)
             x2 = int((x + w) * w_frame)
@@ -502,13 +516,15 @@ class SmartCityUI:
             cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
             cv2.putText(frame, severity.upper(), (x1, y1 - 10),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+
+        # 🎥 ← Grava o frame modificado (em BGR) antes de converter para RGB
+        if self.is_video and self.cap is not None and hasattr(self, 'video_writer') and self.video_writer is not None:
+            self.video_writer.write(frame)
         
-        # Redimensiona para exibição e desenha anotações
+        # Redimensiona para exibição
         frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        
-        #canvas, x_off, y_off, new_w, new_h = redimensionar_proporcional(frame_rgb)
-        #counts = desenhar_anotacoes(canvas, results_norm, x_off, y_off, new_w, new_h)
         canvas = cv2.resize(frame_rgb, (640, 480))
+
         img_tk = ImageTk.PhotoImage(image=Image.fromarray(canvas))
         self.video_label.imgtk = img_tk
         self.video_label.configure(image=img_tk)
@@ -518,22 +534,16 @@ class SmartCityUI:
             self.lbl_medio.config(  text=f"Médios: {counts['medio']}")
             self.lbl_grande.config( text=f"Grandes: {counts['grande']}")
 
-
-
         # Heatmap
         if heatmap_img is not None:
             self.last_heatmap_img = heatmap_img
-
             heatmap_rgb = cv2.cvtColor(heatmap_img, cv2.COLOR_BGR2RGB)
-
             pil_img = Image.fromarray(heatmap_rgb)
             pil_img = pil_img.resize((320, 240), Image.Resampling.LANCZOS)
-
             hm_tk = ImageTk.PhotoImage(pil_img)
             self.last_heatmap_tk = hm_tk
             self.heatmap_label.imgtk = hm_tk
             self.heatmap_label.configure(image=hm_tk)
-
         elif self.last_heatmap_img is None:
             placeholder = np.zeros((240, 320, 3), dtype=np.uint8)
             self.last_heatmap_img = placeholder
@@ -541,8 +551,16 @@ class SmartCityUI:
             self.heatmap_label.imgtk = hm_tk
             self.heatmap_label.configure(image=hm_tk)
 
+        # 🕒 CÁLCULO DO DELAY DINÂMICO PARA ASSEGURAR OS 30 FPS
         if self.is_video:
-            self.root.after(1, self.update_frame)
+            # Descobre quantos milissegundos o script levou rodando este frame
+            tempo_gasto_ms = (time.perf_counter() - tempo_inicio_frame) * 1000
+            
+            # Alvo para 30 FPS é 33.3ms. O delay será a diferença do que sobrou.
+            # Se o processamento estourar 33.3ms, o delay cai para 1ms mínimo (sem travar a UI)
+            proximo_delay = max(1, int(33.3 - tempo_gasto_ms))
+            
+            self.root.after(proximo_delay, self.update_frame)
         else:
             self.root.after(200, self.update_frame)
 
@@ -570,6 +588,12 @@ class SmartCityUI:
                 print(f"Erro ao salvar log: {e}")
 '''
         self.camera_manager.release()
+
+        # 🎥 ← Garante o fechamento do arquivo ao fechar o app
+        if hasattr(self, 'video_writer') and self.video_writer is not None:
+            self.video_writer.release()
+            self.video_writer = None
+        
         try:
             self.root.quit()
             self.root.destroy()
